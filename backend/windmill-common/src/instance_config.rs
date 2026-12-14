@@ -1456,32 +1456,6 @@ fn is_empty_or_null(value: &serde_json::Value) -> bool {
     value.is_null() || value.as_str().map_or(false, |s| s.trim().is_empty())
 }
 
-/// Maximum retention period in seconds for CE builds (30 days).
-pub const CE_MAX_RETENTION_PERIOD_SECS: i64 = 30 * 24 * 3600;
-
-/// Clamp `retention_period_secs` to `CE_MAX_RETENTION_PERIOD_SECS` on CE builds.
-/// Returns the (possibly clamped) value. On EE builds this is a no-op.
-pub fn clamp_retention_period(value: serde_json::Value) -> serde_json::Value {
-    #[cfg(feature = "enterprise")]
-    {
-        value
-    }
-    #[cfg(not(feature = "enterprise"))]
-    {
-        if let Some(secs) = value.as_i64() {
-            if secs > CE_MAX_RETENTION_PERIOD_SECS {
-                tracing::warn!(
-                    "Clamping retention_period_secs from {} to {} (CE max: 30 days)",
-                    secs,
-                    CE_MAX_RETENTION_PERIOD_SECS
-                );
-                return serde_json::json!(CE_MAX_RETENTION_PERIOD_SECS);
-            }
-        }
-        value
-    }
-}
-
 /// Compute the diff between current and desired global settings.
 pub fn diff_global_settings(
     current: &BTreeMap<String, serde_json::Value>,
@@ -1529,11 +1503,7 @@ pub fn diff_global_settings(
             }
             continue;
         }
-        let mut value = if key == "retention_period_secs" {
-            clamp_retention_period(desired_value.clone())
-        } else {
-            desired_value.clone()
-        };
+        let mut value = desired_value.clone();
         // Preserve the runtime-only `databases` sub-field inside
         // `custom_instance_pg_databases` so that config sync never wipes
         // setup status/logs that are managed by the setup endpoint.
@@ -2361,6 +2331,21 @@ mod tests {
         assert!(diff.upserts.contains_key("c"));
         assert!(!diff.upserts.contains_key("b"));
         assert!(diff.deletes.is_empty(), "Merge mode should not delete");
+    }
+
+    #[test]
+    fn diff_global_settings_preserves_retention_above_thirty_days() {
+        let current = BTreeMap::new();
+        let desired = BTreeMap::from([(
+            "retention_period_secs".to_string(),
+            serde_json::json!(90 * 24 * 60 * 60),
+        )]);
+
+        let diff = diff_global_settings(&current, &desired, ApplyMode::Merge);
+        assert_eq!(
+            diff.upserts.get("retention_period_secs"),
+            Some(&serde_json::json!(90 * 24 * 60 * 60))
+        );
     }
 
     #[test]

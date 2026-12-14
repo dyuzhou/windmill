@@ -49,7 +49,6 @@
 	})
 
 	const gitSyncAllowed = $derived(gitSyncStatus.enabled)
-	const isFreeTier = $derived(gitSyncAllowed && !$enterpriseLicense)
 	// Throwaway forks never run promotion mode: their deploys always go to the
 	// fork's own wm-fork/** branch, so a promotion repo could never take effect
 	// (the backend rejects it too). A dev workspace is the exception — it deploys
@@ -61,9 +60,6 @@
 	)
 	const isDevWorkspace = $derived(!!currentWorkspace?.is_dev_workspace)
 	const showPromotion = $derived(!isFork || isDevWorkspace)
-	const hasConfiguredRepos = $derived(
-		gitSyncContext?.repositories?.some((r) => r.git_repo_resource_path) ?? false
-	)
 
 	// Load settings when workspace context changes
 	$effect(() => {
@@ -238,25 +234,6 @@
 		Only new changes matching the filters will trigger a git sync. You still need to initialize the
 		repo to the desired state first.
 	</Alert>
-	{#if !gitSyncAllowed}
-		<div class="mb-2"></div>
-
-		<Alert type={hasConfiguredRepos ? 'error' : 'warning'} title="Git sync disabled">
-			Git sync is an EE feature provided in CE for testing and hobbyist use when workspace members
-			&le; {gitSyncStatus.max_users}. Your workspace has {gitSyncStatus.user_count} members. Settings
-			below are preserved but sync is inactive until membership is reduced or you upgrade to EE.
-		</Alert>
-		<div class="mb-2"></div>
-	{:else if isFreeTier}
-		<div class="mb-2"></div>
-
-		<Alert type="warning" title="CE Limited Feature">
-			Git sync is an EE feature provided in CE for testing and hobbyist use when workspace members
-			&le; {gitSyncStatus.max_users}. Limited to a single repository. Upgrade to EE for multiple
-			repositories, promotion mode, and GitHub App authentication.
-		</Alert>
-		<div class="mb-2"></div>
-	{/if}
 	{#if (gitSyncAllowed || gitSyncStatus.user_count != null) && gitSyncContext?.repositories != undefined}
 		<div class="pt-6">
 			{#if repositories.length === 0}

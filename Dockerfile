@@ -162,6 +162,8 @@ ARG WITH_POWERSHELL=true
 ARG WITH_KUBECTL=true
 ARG WITH_HELM=true
 ARG WITH_GIT=true
+ARG WITH_GO=true
+ARG WITH_PYTS=false
 ARG features=""
 
 # Instances keep the Python version they were initialized with, so both are preinstalled:
@@ -258,21 +260,17 @@ RUN if [ "$WITH_AWSCLI" = "true" ]; then \
     else echo 'Building the image without awscli'; fi
 
 
-RUN set -eux; \
+RUN if [ "$WITH_GO" = "true" ]; then \
+    set -eux; \
     arch="$(dpkg --print-architecture)"; arch="${arch##*-}"; \
     case "$arch" in \
-    "amd64") \
-    targz="go${GO_VERSION}.linux-amd64.tar.gz"; \
-    ;; \
-    "arm64") \
-    targz="go${GO_VERSION}.linux-arm64.tar.gz"; \
-    ;; \
-    "armhf") \
-    targz="go${GO_VERSION}.linux-armv6l.tar.gz"; \
-    ;; \
+    "amd64") targz="go${GO_VERSION}.linux-amd64.tar.gz" ;; \
+    "arm64") targz="go${GO_VERSION}.linux-arm64.tar.gz" ;; \
+    "armhf") targz="go${GO_VERSION}.linux-armv6l.tar.gz" ;; \
     *) echo >&2 "error: unsupported architecture '$arch' (likely packaging update needed)"; exit 1 ;; \
     esac; \
-    wget "https://golang.org/dl/$targz" -nv && tar -C /usr/local -xzf "$targz" && rm "$targz";
+    wget "https://golang.org/dl/$targz" -nv && tar -C /usr/local -xzf "$targz" && rm "$targz"; \
+    else echo 'Building the image without Go'; fi
 
 ENV PATH="${PATH}:/usr/local/go/bin"
 ENV GO_PATH=/usr/local/go/bin/go
@@ -305,16 +303,31 @@ RUN d="$(npm root -g)/npm/node_modules/undici" \
     && rm -rf "$d" && mkdir "$d" \
     && curl -fsSL https://registry.npmjs.org/undici/-/undici-6.29.1.tgz | tar -xz -C "$d" --strip-components=1
 
+# Python/TypeScript image variant; Node.js is already installed in the base runtime.
+RUN if [ "$WITH_PYTS" = "true" ]; then \
+    apt-get update \
+    && apt-get install -y --no-install-recommends python3 python3-pip python3-venv python3-dev \
+    && apt-get clean \
+    && rm -rf /var/lib/apt/lists/* \
+    && npm install -g typescript \
+    && npm cache clean --force \
+    && python3 --version \
+    && node --version \
+    && tsc --version; \
+    else echo 'Building the image without the extra Python/TypeScript tools'; fi
+
 # go build is slower the first time it is ran, so we prewarm it in the build
 # This mirrors Windmill's Go wrapper structure: main.go imports inner package, uses encoding/json, os, fmt
-RUN export GOCACHE=/tmp/build_cache/go && \
+RUN if [ "$WITH_GO" = "true" ]; then \
+    export GOCACHE=/tmp/build_cache/go && \
     mkdir -p /tmp/gobuildwarm/inner && \
     cd /tmp/gobuildwarm && \
     go mod init mymod && \
     printf 'package main\nimport (\n\t"encoding/json"\n\t"os"\n\t"fmt"\n\t"mymod/inner"\n)\nfunc main() {\n\tdat, _ := os.ReadFile("args.json")\n\tvar req inner.Req\n\tjson.Unmarshal(dat, &req)\n\tres, _ := inner.Run(req)\n\tres_json, _ := json.Marshal(res)\n\tfmt.Println(string(res_json))\n}' > main.go && \
     printf 'package inner\ntype Req struct {\n\tX int `json:"x"`\n}\nfunc Run(req Req) (interface{}, error) {\n\treturn main(req.X)\n}\nfunc main(x int) (interface{}, error) {\n\treturn x, nil\n}' > inner/inner.go && \
     go build -x . && \
-    rm -rf /tmp/gobuildwarm
+    rm -rf /tmp/gobuildwarm; \
+    else echo 'Skipping Go cache prewarm'; fi
 
 # Copy build caches to final location, then add write permissions for any UID
 # chmod a+rw adds read+write WITHOUT removing execute bits (755->777, 644->666)

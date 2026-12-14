@@ -359,7 +359,7 @@
 		     them). -->
 		<RetentionPeriodOverrides {values} disabled={!$enterpriseLicense || loading} />
 	{:else if setting.fieldType == 'workspace_roles'}
-		<WorkspaceRolesSetting {values} {savedValue} {loading} unlicensed={!$enterpriseLicense} />
+		<WorkspaceRolesSetting {values} {savedValue} {loading} />
 	{:else}
 		<SettingCard
 			label={setting.key === 'disable_stats'
@@ -885,11 +885,7 @@
 					/>
 				{:else if setting.fieldType == 'seconds'}
 					<div>
-						<SecondsInput
-							max={!$enterpriseLicense ? setting.ceMaxSeconds : undefined}
-							bind:seconds={$values[setting.key]}
-							clearable
-						/>
+						<SecondsInput bind:seconds={$values[setting.key]} clearable />
 					</div>
 				{:else if setting.fieldType == 'smtp_connect'}
 					<SmtpSettings {values} disabled={loading} />

@@ -1,10 +1,11 @@
 //! Workspace roles: what a non-admin member may author, manage and see.
 //!
-//! `developer` and `operator` are the default roles. An EE instance defines its own list in the
+//! `developer` and `operator` are the default roles. An instance may define its own list in the
 //! [`WORKSPACE_ROLES_SETTING`] global setting (at least one role), and a workspace may override any
-//! role's capabilities, or on EE define roles of its own, in `workspace_settings.role_overrides`.
-//! Workspace admin is not a role: it is the `is_admin` flag on top of whichever role a member has,
-//! and holds every capability. See `docs/workspace-roles.md`.
+//! role's capabilities or define roles of its own in `workspace_settings.role_overrides`. A lapsed
+//! EE license freezes instance and workspace-only roles without dropping them. Workspace admin is
+//! not a role: it is the `is_admin` flag on top of whichever role a member has, and holds every
+//! capability. See `docs/workspace-roles.md`.
 //!
 //! A member's role is `usr.workspace_role`, or, while that is NULL, `operator` / `developer` from the
 //! legacy `usr.operator` flag. `ApiAuthed::is_operator` means "this member's role is restricted",
@@ -620,16 +621,10 @@ impl EffectiveRole {
     }
 }
 
-/// Whether stored instance roles and workspace-only roles apply: on any EE build. A CE build has
-/// `developer` and `operator`, which a workspace may still override.
-fn custom_roles_built() -> bool {
-    cfg!(feature = "enterprise")
-}
-
-/// Whether instance roles and workspace-only roles may be changed: an EE build whose license
-/// verified. A lapsed license freezes them instead of dropping them, since falling back to the
-/// defaults would hand a restricted `developer` everything. The `cfg` is load-bearing: CE's
-/// `LICENSE_KEY_VALID` is always `true`.
+/// Whether instance roles and workspace-only roles may be changed.
+///
+/// On EE, a lapsed license freezes them instead of dropping them, since falling back to the
+/// defaults would hand a restricted `developer` everything.
 pub fn custom_roles_enabled() -> bool {
     #[cfg(feature = "enterprise")]
     {
@@ -637,7 +632,7 @@ pub fn custom_roles_enabled() -> bool {
     }
     #[cfg(not(feature = "enterprise"))]
     {
-        false
+        true
     }
 }
 
@@ -733,24 +728,22 @@ pub fn effective_roles(
             overridden: ovr.is_some(),
         });
     }
-    if custom_roles_built() {
-        let mut extra: Vec<_> = overrides
-            .iter()
-            .filter(|(n, _)| !instance.iter().any(|d| &d.name == *n))
-            .collect();
-        extra.sort_by(|a, b| a.0.cmp(b.0));
-        for (name, o) in extra {
-            let caps = RoleCapabilities::resolve(name, &[&o.capabilities]);
-            out.push(EffectiveRole {
-                name: name.clone(),
-                label: o.label.clone().unwrap_or_else(|| name.clone()),
-                capabilities: caps,
-                mcp: o.mcp.clone(),
-                hub: o.hub.clone(),
-                source: RoleSource::Workspace,
-                overridden: true,
-            });
-        }
+    let mut extra: Vec<_> = overrides
+        .iter()
+        .filter(|(n, _)| !instance.iter().any(|d| &d.name == *n))
+        .collect();
+    extra.sort_by(|a, b| a.0.cmp(b.0));
+    for (name, o) in extra {
+        let caps = RoleCapabilities::resolve(name, &[&o.capabilities]);
+        out.push(EffectiveRole {
+            name: name.clone(),
+            label: o.label.clone().unwrap_or_else(|| name.clone()),
+            capabilities: caps,
+            mcp: o.mcp.clone(),
+            hub: o.hub.clone(),
+            source: RoleSource::Workspace,
+            overridden: true,
+        });
     }
     Ok(out)
 }
@@ -759,11 +752,6 @@ pub fn effective_roles(
 pub fn validate_overrides(instance: &[RoleDefinition], overrides: &RoleOverrides) -> Result<()> {
     for name in overrides.keys() {
         validate_role_name(name)?;
-        if !custom_roles_built() && !instance.iter().any(|d| &d.name == name) {
-            return Err(Error::BadRequest(format!(
-                "role `{name}` is not defined: adding workspace roles requires Windmill Enterprise Edition"
-            )));
-        }
     }
     for (name, o) in overrides {
         if let Some(mcp) = &o.mcp {
@@ -777,8 +765,8 @@ pub fn validate_overrides(instance: &[RoleDefinition], overrides: &RoleOverrides
 }
 
 /// Refuses, while [`custom_roles_enabled`] is false, a `role_overrides` write that adds, edits or
-/// relabels a workspace-only role. Removing one, and overriding an instance role (its capabilities
-/// and its MCP setting), stay allowed, as on Community.
+/// relabels a workspace-only role. Removing one, and removing an MCP setting, stay allowed so an
+/// expired EE license can be recovered.
 pub fn check_frozen_overrides(
     instance: &[RoleDefinition],
     previous: &RoleOverrides,
@@ -865,22 +853,18 @@ pub async fn instance_roles_on(conn: &mut sqlx::PgConnection) -> Result<Arc<Vec<
     if let Some(roles) = cached_instance_roles() {
         return Ok(roles);
     }
-    let roles = if custom_roles_built() {
-        let stored = sqlx::query_scalar!(
-            "SELECT value FROM global_settings WHERE name = $1",
-            WORKSPACE_ROLES_SETTING
-        )
-        .fetch_optional(&mut *conn)
-        .await?;
-        match stored {
-            Some(v) => parse_instance_roles(&v).unwrap_or_else(|e| {
-                tracing::error!("ignoring invalid {WORKSPACE_ROLES_SETTING} setting: {e:#}");
-                default_instance_roles()
-            }),
-            None => default_instance_roles(),
-        }
-    } else {
-        default_instance_roles()
+    let stored = sqlx::query_scalar!(
+        "SELECT value FROM global_settings WHERE name = $1",
+        WORKSPACE_ROLES_SETTING
+    )
+    .fetch_optional(&mut *conn)
+    .await?;
+    let roles = match stored {
+        Some(v) => parse_instance_roles(&v).unwrap_or_else(|e| {
+            tracing::error!("ignoring invalid {WORKSPACE_ROLES_SETTING} setting: {e:#}");
+            default_instance_roles()
+        }),
+        None => default_instance_roles(),
     };
     let roles = Arc::new(roles);
     INSTANCE_ROLES.insert(
@@ -1510,5 +1494,23 @@ mod tests {
         assert!(err.is_err());
         assert!(parse_instance_roles(&serde_json::json!([])).is_err());
         assert!(parse_instance_roles(&serde_json::json!([{"name": "admin"}])).is_err());
+    }
+
+    #[cfg(not(feature = "enterprise"))]
+    #[test]
+    fn community_build_supports_custom_workspace_roles() {
+        let instance = default_instance_roles();
+        let overrides: RoleOverrides = serde_json::from_value(serde_json::json!({
+            "auditor": {"capabilities": {"run": false}}
+        }))
+        .unwrap();
+
+        assert!(custom_roles_enabled());
+        validate_overrides(&instance, &overrides).unwrap();
+        assert!(effective_roles(&instance, &overrides)
+            .unwrap()
+            .iter()
+            .any(|role| role.name == "auditor" && role.source == RoleSource::Workspace));
+        check_frozen_overrides(&instance, &RoleOverrides::new(), &overrides).unwrap();
     }
 }

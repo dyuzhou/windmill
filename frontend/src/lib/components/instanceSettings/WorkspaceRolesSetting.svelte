@@ -1,7 +1,7 @@
 <script lang="ts">
 	import type { Writable } from 'svelte/store'
 	import { untrack } from 'svelte'
-	import { Alert, Badge, Button } from '../common'
+	import { Badge, Button } from '../common'
 	import TextInput from '../text_input/TextInput.svelte'
 	import RoleCapabilitiesEditor from '../settings/RoleCapabilitiesEditor.svelte'
 	import RoleMcpAccessEditor from '../settings/RoleMcpAccessEditor.svelte'
@@ -23,20 +23,18 @@
 		workspaceRolesErrors
 	} from '$lib/workspaceRoles'
 	import { dragHandle, dragHandleZone } from '@windmill-labs/svelte-dnd-action'
-	import { ChevronDown, ChevronRight, GripVertical, Plus, RotateCcw, Trash2 } from 'lucide-svelte'
+	import { ChevronDown, ChevronRight, GripVertical, Plus, Trash2 } from 'lucide-svelte'
 
 	interface Props {
 		values: Writable<Record<string, any>>
 		/** The roles as last loaded or saved. */
 		savedValue?: unknown
 		loading?: boolean
-		/** Without a valid license the stored list keeps applying but can only be reset. */
-		unlicensed?: boolean
 	}
 
-	let { values, savedValue, loading = false, unlicensed = false }: Props = $props()
+	let { values, savedValue, loading = false }: Props = $props()
 
-	const disabled = $derived(loading || unlicensed)
+	const disabled = $derived(loading)
 
 	const KEY = 'workspace_roles'
 
@@ -93,7 +91,6 @@
 
 	$effect(() => {
 		const next = serialize($state.snapshot(rows) as Row[])
-		// Not `disabled`: without a license, removing an MCP setting is still saved.
 		if (lastSynced === undefined || loading) return
 		const nextStr = JSON.stringify(next ?? null)
 		// Compared with the stored value in serialized form, so one spelled differently (the
@@ -135,29 +132,6 @@
 </script>
 
 <div class="flex flex-col gap-3">
-	{#if unlicensed}
-		<Alert
-			type="info"
-			size="xs"
-			title="Changing workspace roles requires a valid Windmill Enterprise Edition license"
-		>
-			The roles below keep applying as they are. A workspace admin can still override what they
-			allow in that workspace's settings, and an MCP limit set here can still be removed.
-			{#if serialize(rows) !== undefined}
-				<div class="mt-2">
-					<Button
-						variant="default"
-						unifiedSize="sm"
-						startIcon={{ icon: RotateCcw }}
-						disabled={loading}
-						onclick={() => ($values[KEY] = undefined)}
-					>
-						Reset to the default roles
-					</Button>
-				</div>
-			{/if}
-		</Alert>
-	{/if}
 	<span class="text-xs text-secondary">
 		Roles members can hold in every workspace, in order: when several instance groups map a member
 		to different roles, the role listed first wins. A capability left unset uses the default:
@@ -271,7 +245,6 @@
 							setting={row.mcp}
 							baseName={row.name === DEVELOPER_ROLE ? 'developer default' : 'operator default'}
 							{caps}
-							frozen={unlicensed}
 							disabled={loading}
 							onchange={(mcp) => (row.mcp = mcp)}
 						/>

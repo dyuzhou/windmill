@@ -1,13 +1,13 @@
 # Workspace roles
 
 What a non-admin member may author, manage and see is its **role**. `developer` and `operator` are
-the default roles; a licensed EE instance defines its own list in the `workspace_roles` global
-setting (at least one role), and any workspace may override a role's capabilities in
-`workspace_settings.role_overrides`, or, when licensed, add roles of its own there. A lapsed
-license freezes them rather than dropping them (`custom_roles_enabled`): the stored list and the
-workspace-only roles keep applying, writes that change them are refused, and resetting the list to
-the defaults or removing a workspace-only role stays open. Falling back to the defaults instead
-would hand a restricted `developer` everything. Workspace admin is not a
+the default roles; an instance may define its own list in the `workspace_roles` global setting (at
+least one role), and any workspace may override a role's capabilities or add roles of its own in
+`workspace_settings.role_overrides`. On EE, a lapsed license freezes stored instance and
+workspace-only roles rather than dropping them (`custom_roles_enabled`): they keep applying, writes
+that change them are refused, and resetting the list to defaults or removing a workspace-only role
+stays open. Falling back to the defaults instead would hand a restricted `developer` everything.
+Workspace admin is not a
 role: it is the `is_admin` flag on top of whichever role a member holds, and holds everything. The
 code is `windmill_common::roles`.
 
@@ -43,8 +43,8 @@ capabilities, `hub`: `"all"` (every integration at `write`, those the Hub adds l
 a list `{ <integration>: none | read | write }`, the integration being the script's `app`. The
 `*` key is the level of every integration the list does not name, those the Hub adds later
 included, so `"all"` is `{"*": "write"}`, and `none` excludes one under it. Layered like
-the MCP setting: a workspace override's list replaces the instance definition's as a
-whole, and is not license-gated (a workspace-only role's, like the role, is frozen without one).
+the MCP setting: a workspace override's list replaces the instance definition's as a whole. On
+EE, a lapsed license freezes the setting on instance and workspace-only roles with the role.
 Keys are lowercased on read, since the Hub has both `Slack` and `slack`, and one containing `/` is
 refused, as `<integration>/<ask_id>` is reserved for per-script entries. Forks get it with the
 role overrides.
@@ -131,11 +131,10 @@ change seats: a role is a full seat by what it authors, not by whether it runs.
 
 ## MCP access
 
-A role may carry an MCP setting beside its capabilities (`McpRoleSetting`), with the same edition
-rules: Community sets it on a workspace's override of a default role, Enterprise on instance and
-workspace-only roles too. A lapsed license freezes it where it freezes capabilities: on the
-instance's role definitions and on workspace-only roles, while a workspace's override of an
-instance role stays editable. The setting is one of `follow_role`, `read_run`, `read_only`, `runnables` (listed
+A role may carry an MCP setting beside its capabilities (`McpRoleSetting`). Every edition supports
+it on instance roles and workspace-only roles. On EE, a lapsed license freezes it where it freezes
+capabilities: on the instance's role definitions and on workspace-only roles, while a workspace's
+override of an instance role stays editable. The setting is one of `follow_role`, `read_run`, `read_only`, `runnables` (listed
 scripts and flows as tools, nothing else) or `off`.
 `runnables` is refused on an instance role, since the paths are a workspace's. The setting
 is a maximum for every MCP connection of the role's members, whatever the token and whenever it was

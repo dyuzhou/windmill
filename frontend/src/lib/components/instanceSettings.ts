@@ -39,10 +39,6 @@ export interface Setting {
 	placeholder?: string
 	cloudonly?: boolean
 	ee_only?: string
-	/** Ceiling a `seconds` field enforces on a build without a license, when CE genuinely caps
-	 * the value. Not implied by `ee_only`: a setting can be EE-badged because the feature it
-	 * configures is EE while the value itself has the same range on either edition. */
-	ceMaxSeconds?: number
 	tooltip?: string
 	key: string
 	// If value is not specified for first element, it will automatcally use undefined
@@ -438,13 +434,10 @@ export const settings: Record<string, Setting[]> = {
 			label: 'Retention period in secs',
 			key: 'retention_period_secs',
 			description:
-				'How long to keep the jobs data in the database (max 30 days on CE). <a href="https://www.windmill.dev/docs/advanced/instance_settings#retention-period-in-secs">Learn more</a>',
+				'How long to keep the jobs data in the database. <a href="https://www.windmill.dev/docs/advanced/instance_settings#retention-period-in-secs">Learn more</a>',
 			fieldType: 'seconds',
 			placeholder: '30',
 			storage: 'setting',
-			ee_only: 'You can only adjust this setting to above 30 days in the EE version',
-			// Mirrors CE_MAX_RETENTION_PERIOD_SECS, which the backend clamps to on write.
-			ceMaxSeconds: 60 * 60 * 24 * 30,
 			cloudonly: false
 		},
 		{
@@ -695,7 +688,6 @@ export const settings: Record<string, Setting[]> = {
 			key: 'workspace_roles',
 			fieldType: 'workspace_roles',
 			storage: 'setting',
-			ee_only: 'Custom workspace roles are only available in the EE version',
 			validate: workspaceRolesErrors
 		}
 	],
@@ -1495,8 +1487,7 @@ export const instanceSettingsNavigationGroups = [
 				id: 'workspace_roles',
 				label: 'Workspace roles',
 				aiId: 'instance-settings-workspace-roles',
-				aiDescription: 'Roles workspace members can hold and their capabilities',
-				isEE: true
+				aiDescription: 'Roles workspace members can hold and their capabilities'
 			}
 		]
 	},

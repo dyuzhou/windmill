@@ -143,7 +143,7 @@
 		const before = ctx.repositories.length
 		if (mode === 'promotion') ctx.addPromotionRepository()
 		else ctx.addSyncRepository()
-		// Refused (CE is limited to one repository): the context toasted why.
+		// A refused addition leaves the repository count unchanged.
 		if (ctx.repositories.length === before) return
 		ctx.repositories[before].git_repo_resource_path = path
 		draftPath = path

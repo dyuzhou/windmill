@@ -2,7 +2,16 @@ on:
   push:
     branches: [ main ]
     paths:
-      - 'docker/DockerfilePyTS'
+      - 'Dockerfile'
+      - 'docker/nsjail-patches/**'
+      - 'backend/**'
+      - 'frontend/**'
+      - 'system_prompts/**'
+      - 'chat-sdk/src/**'
+      - 'cli/windmill-utils-internal/src/**'
+      - 'openflow.openapi.yaml'
+      - 'typescript-client/docs/**'
+      - 'python-client/docs/**'
       - '.github/workflows/docker-build.yml'
   workflow_dispatch:
 
@@ -25,9 +34,14 @@ jobs:
       - uses: docker/build-push-action@v6
         with:
           context: .
-          file: docker/DockerfilePyTS
+          file: Dockerfile
           push: true
           tags: |
             ghcr.io/${{ github.repository }}/pyts:latest
             ghcr.io/${{ github.repository }}/pyts:${{ github.sha }}
           platforms: linux/amd64
+          build-args: |
+            features=ce
+            WITH_GO=false
+            WITH_POWERSHELL=false
+            WITH_PYTS=true

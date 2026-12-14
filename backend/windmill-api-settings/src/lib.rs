@@ -933,11 +933,6 @@ pub async fn set_global_setting_internal(
             .map_err(error::Error::BadRequest)?;
     }
     let should_bump_instance_ai_revision = key == AI_CONFIG_SETTING;
-    let value = if key == "retention_period_secs" {
-        instance_config::clamp_retention_period(value)
-    } else {
-        value
-    };
 
     // EE gate for workspace-fairness settings. Workspace fairness only matters
     // on multi-tenant clusters; it is licensed as an Enterprise feature so the

@@ -5385,9 +5385,6 @@ fn cleanup_legacy_git_sync_settings_in_memory(
     }
 }
 
-#[cfg(not(feature = "enterprise"))]
-const CE_GIT_SYNC_MAX_USERS: i64 = 2;
-
 /// Promotion on a dev workspace needs the dev-aware sync script (hub >= 28796):
 /// an older pinned script bundles a CLI that force-disables per-item branches
 /// on every fork, so enabling promotion would silently keep deploying to the
@@ -5503,79 +5500,16 @@ async fn check_dev_promotion_targets_parent_repo<'a>(
     Ok(())
 }
 
-#[cfg(feature = "enterprise")]
-async fn check_git_sync_access(_db: &DB, _w_id: &str) -> Result<()> {
-    Ok(())
-}
-
-// Anchor the CE-only query for `cargo sqlx prepare` (which runs with --features enterprise)
-#[cfg(feature = "enterprise")]
-#[allow(dead_code)]
-async fn _sqlx_anchor_ce_user_count(db: &DB, w_id: &str) {
-    let _ = sqlx::query_scalar!(
-        "SELECT COUNT(*) FROM usr WHERE workspace_id = $1 AND disabled = false",
-        w_id
-    )
-    .fetch_one(db)
-    .await;
-}
-
-#[cfg(not(feature = "enterprise"))]
-async fn check_git_sync_access(db: &DB, w_id: &str) -> Result<()> {
-    let user_count: i64 = sqlx::query_scalar!(
-        "SELECT COUNT(*) FROM usr WHERE workspace_id = $1 AND disabled = false",
-        w_id
-    )
-    .fetch_one(db)
-    .await?
-    .unwrap_or(0);
-
-    if user_count > CE_GIT_SYNC_MAX_USERS {
-        return Err(Error::BadRequest(format!(
-            "Git sync is available for workspaces with up to {} members. \
-             Upgrade to Windmill Enterprise Edition for unlimited workspace members.",
-            CE_GIT_SYNC_MAX_USERS
-        )));
-    }
-    Ok(())
-}
-
-#[cfg(feature = "enterprise")]
 async fn get_git_sync_enabled(
     _authed: ApiAuthed,
-    Extension(_db): Extension<DB>,
     Path(_w_id): Path<String>,
 ) -> JsonResult<serde_json::Value> {
     Ok(Json(serde_json::json!({
         "enabled": true,
-        "reason": "enterprise",
+        "reason": null,
         "max_repos": null,
         "user_count": null,
         "max_users": null,
-    })))
-}
-
-#[cfg(not(feature = "enterprise"))]
-async fn get_git_sync_enabled(
-    _authed: ApiAuthed,
-    Extension(db): Extension<DB>,
-    Path(w_id): Path<String>,
-) -> JsonResult<serde_json::Value> {
-    let user_count: i64 = sqlx::query_scalar!(
-        "SELECT COUNT(*) FROM usr WHERE workspace_id = $1 AND disabled = false",
-        &w_id
-    )
-    .fetch_one(&db)
-    .await?
-    .unwrap_or(0);
-
-    let enabled = user_count <= CE_GIT_SYNC_MAX_USERS;
-    Ok(Json(serde_json::json!({
-        "enabled": enabled,
-        "reason": if enabled { Some("free_tier") } else { None::<&str> },
-        "max_repos": if enabled { Some(1) } else { None::<i32> },
-        "user_count": user_count,
-        "max_users": CE_GIT_SYNC_MAX_USERS,
     })))
 }
 
@@ -5586,8 +5520,6 @@ async fn edit_git_sync_config(
     Json(new_config): Json<EditGitSyncConfig>,
 ) -> Result<String> {
     require_admin(authed.is_admin, &authed.username)?;
-    check_git_sync_access(&db, &w_id).await?;
-
     let mut tx = db.begin().await?;
 
     let args_for_audit = format!("{:?}", new_config.git_sync_settings);
@@ -5840,8 +5772,6 @@ async fn edit_git_sync_repository(
     Json(mut new_config): Json<EditGitSyncRepository>,
 ) -> Result<String> {
     require_admin(authed.is_admin, &authed.username)?;
-    check_git_sync_access(&db, &w_id).await?;
-
     // Validate the resource path format
     validate_git_repo_resource_path(&new_config.git_repo_resource_path)?;
 
@@ -6064,7 +5994,7 @@ async fn delete_git_sync_repository(
 ) -> Result<String> {
     require_admin(authed.is_admin, &authed.username)?;
 
-    // No check_git_sync_access here — admins should always be able to delete/clean up repos
+    // Repository cleanup remains available regardless of sync eligibility.
     if request.git_repo_resource_path.is_empty() {
         return Err(Error::BadRequest(
             "Resource path cannot be empty".to_string(),
@@ -7812,36 +7742,6 @@ async fn create_workspace_require_superadmin() -> String {
     format!("{}", *CREATE_WORKSPACE_REQUIRE_SUPERADMIN)
 }
 
-async fn _check_nb_of_workspaces(db: &DB) -> Result<()> {
-    let nb_workspaces = sqlx::query_scalar!(
-        "SELECT COUNT(*) FROM workspace WHERE id != 'admins' AND deleted = false",
-    )
-    .fetch_one(db)
-    .await?;
-    if nb_workspaces.unwrap_or(0) >= 2 {
-        return Err(Error::BadRequest(
-            "You have reached the maximum number of workspaces (2 outside of default workspace 'admins') without an enterprise license. Archive/delete another workspace to create a new one"
-                .to_string(),
-        ));
-    }
-    return Ok(());
-}
-
-async fn _check_nb_of_archived_workspaces(db: &DB) -> Result<()> {
-    let nb_archived = sqlx::query_scalar!(
-        "SELECT COUNT(*) FROM workspace WHERE id != 'admins' AND deleted = true",
-    )
-    .fetch_one(db)
-    .await?;
-    if nb_archived.unwrap_or(0) >= 1 {
-        return Err(Error::BadRequest(
-            "You have reached the maximum number of archived workspaces (1) without an enterprise license. Permanently delete or unarchive the existing archived workspace first"
-                .to_string(),
-        ));
-    }
-    return Ok(());
-}
-
 async fn create_workspace(
     authed: ApiAuthed,
     Extension(db): Extension<DB>,
@@ -7850,9 +7750,6 @@ async fn create_workspace(
     if *CREATE_WORKSPACE_REQUIRE_SUPERADMIN {
         require_super_admin(&db, &authed).await?;
     }
-
-    #[cfg(not(feature = "enterprise"))]
-    _check_nb_of_workspaces(&db).await?;
 
     if *CLOUD_HOSTED {
         let nb_workspaces = sqlx::query_scalar!(
@@ -10659,9 +10556,6 @@ async fn create_workspace_fork(
         )));
     }
 
-    #[cfg(not(feature = "enterprise"))]
-    _check_nb_of_workspaces(&db).await?;
-
     enforce_isolated_forks(&db, &authed, &parent_workspace_id, &nw).await?;
 
     if nw.is_dev_workspace {
@@ -12423,11 +12317,6 @@ async fn archive_workspace(
 ) -> Result<String> {
     require_admin(authed.is_admin, &authed.username)?;
 
-    // CE caps the number of archived (soft-deleted) workspaces so archiving can't be used to
-    // stockpile hidden workspaces. Enforced here so a second archive is refused up front.
-    #[cfg(not(feature = "enterprise"))]
-    _check_nb_of_archived_workspaces(&db).await?;
-
     // If this is an attached dev workspace, archiving it leaves the prod with no active dev (the
     // unique index and user_workspaces both ignore deleted=true), so clear the prod's
     // dev_workspace_lock too. Gate it on prod-admin since it removes prod's protection rule (mirrors
@@ -12558,12 +12447,6 @@ async fn unarchive_workspace(
     // Global route (unarchives any workspace by id) gated on the caller's own
     // is_admin claim, so it must reject a job token — see require_instance_admin.
     require_instance_admin(&authed)?;
-
-    // Unarchiving re-activates a soft-deleted workspace, so it must respect the
-    // same CE workspace-count cap as creating one. The archived workspace is
-    // deleted = true and thus excluded from the count until it is restored.
-    #[cfg(not(feature = "enterprise"))]
-    _check_nb_of_workspaces(&db).await?;
 
     let mut tx = db.begin().await?;
     sqlx::query!("UPDATE workspace SET deleted = false WHERE id = $1", &w_id)

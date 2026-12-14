@@ -1,11 +1,5 @@
 import { fromStore } from 'svelte/store'
-import {
-	enterpriseLicense,
-	maybePremium,
-	roleCapabilities,
-	userStore,
-	userWorkspaces
-} from '$lib/stores'
+import { maybePremium, roleCapabilities, userStore, userWorkspaces } from '$lib/stores'
 import {
 	findCanonicalDevWorkspace,
 	findDefaultForkBase,
@@ -33,8 +27,6 @@ import {
 } from './sessionForkDefaults'
 
 const WM_FORK_PREFIX = 'wm-fork-'
-// A fork is a new workspace, which community edition caps (backend _check_nb_of_workspaces).
-const CE_MAX_NON_ADMIN_WORKSPACES = 2
 
 /**
  * Staging a new fork for a Home draft's first send: whether the user may, and the fork staged
@@ -46,7 +38,6 @@ export function useForkStaging(session: () => Session | undefined) {
 	const user = fromStore(userStore)
 	const caps = fromStore(roleCapabilities)
 	const premium = fromStore(maybePremium)
-	const license = fromStore(enterpriseLicense)
 
 	// The header's workspace, which the draft acts on and a staged fork is staged from.
 	const workspace = $derived.by(() => {
@@ -63,9 +54,7 @@ export function useForkStaging(session: () => Session | undefined) {
 			!session()?.workspace_id &&
 			(!isCloudHosted() || !!premium.current) &&
 			(canCreateFork(user.current, caps.current) ||
-				!!findCanonicalDevWorkspace(workspace, workspaces.current)) &&
-			(!!license.current ||
-				workspaces.current.filter((w) => w.id !== 'admins').length < CE_MAX_NON_ADMIN_WORKSPACES)
+				!!findCanonicalDevWorkspace(workspace, workspaces.current))
 	)
 
 	// Workspace ids are unique across the instance, and the list holds only the user's own: the

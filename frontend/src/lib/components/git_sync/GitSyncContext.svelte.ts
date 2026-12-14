@@ -745,10 +745,6 @@ export function createGitSyncContext(workspace: string) {
 	}
 
 	function addSyncRepository() {
-		if (!get(enterpriseLicense) && repositories && repositories.length >= 1) {
-			sendUserToast('Multiple repositories requires Enterprise Edition', true)
-			return
-		}
 		repositories.push({
 			git_repo_resource_path: '',
 			script_path: undefined,
